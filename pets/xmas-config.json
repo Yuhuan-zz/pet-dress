@@ -54,7 +54,18 @@
         }
       ]
     },
-    "categories": [],
+    "categories": [
+      {
+        "id": "专属",
+        "weight": 12,
+        "actions": [
+          "摇铃铛",
+          "抱礼物",
+          "看礼物",
+          "许愿"
+        ]
+      }
+    ],
     "events": {
       "balance": [
         [

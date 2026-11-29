@@ -145,11 +145,12 @@ def extract_frames(video: str, workdir: str):
     return [os.path.join(workdir, n) for n in names]
 
 
-def encode_webm(frames_dir: str, out_path: str):
+def encode_webm(frames_dir: str, out_path: str, crf: int = 40):
+    # CRF 默认 40：实测比 32 小 ~40% 体积，宠物窗口尺寸下看不出画质差别。
     run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(FPS),
          "-i", os.path.join(frames_dir, "a_%05d.png"),
          "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0",
-         "-b:v", "0", "-crf", "32", "-row-mt", "1",
+         "-b:v", "0", "-crf", str(crf), "-row-mt", "1",
          "-metadata:s:v:0", "alpha_mode=1", out_path])
 
 
@@ -163,6 +164,8 @@ def main():
     ap.add_argument("--mode", default="auto", choices=["auto", "chroma", "ai"])
     ap.add_argument("--model", default=os.path.join(os.path.dirname(__file__), "..", "models", "u2netp.onnx"))
     ap.add_argument("--keep-frames", action="store_true")
+    # 编码质量：CRF 越大体积越小。默认 40（实测比 32 小 40%，窗口尺寸下看不出差别）。
+    ap.add_argument("--crf", type=int, default=40)
     # 对齐比例：内置素材实测是 头顶 17.8% / 脚底 91.4%（不是文档写的 20/85）。
     # 跟内置对齐，换装后大小才和原宠物一致。
     ap.add_argument("--top", type=float, default=TOP_RATIO)
@@ -261,7 +264,7 @@ def main():
 
     os.makedirs(a.out, exist_ok=True)
     out_video = os.path.join(a.out, (a.name or os.path.splitext(os.path.basename(a.video))[0]) + ".webm")
-    encode_webm(cut_dir, out_video)
+    encode_webm(cut_dir, out_video, a.crf)
     size = os.path.getsize(out_video)
     print("完成：%s（%.0f KB，640×360 VP9-alpha）" % (out_video, size / 1024))
     if not a.keep_frames:

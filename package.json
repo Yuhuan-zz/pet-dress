@@ -1,6 +1,6 @@
 {
   "name": "pet-dress",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "给 dsh-pet 加右键换装，并自带四套衣服：装一个插件，整套外观 + 动作一起换",
   "type": "module",
   "main": "index.js",

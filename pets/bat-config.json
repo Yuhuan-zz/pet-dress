@@ -54,7 +54,18 @@
         }
       ]
     },
-    "categories": [],
+    "categories": [
+      {
+        "id": "专属",
+        "weight": 12,
+        "actions": [
+          "翅膀扑扇",
+          "魔法手势",
+          "走秀",
+          "披斗篷"
+        ]
+      }
+    ],
     "events": {
       "balance": [
         [

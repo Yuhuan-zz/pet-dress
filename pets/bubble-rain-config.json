@@ -54,7 +54,17 @@
         }
       ]
     },
-    "categories": [],
+    "categories": [
+      {
+        "id": "专属",
+        "weight": 12,
+        "actions": [
+          "哈气暖手",
+          "看雪花",
+          "扔雪球"
+        ]
+      }
+    ],
     "events": {
       "workStatus": [
         [

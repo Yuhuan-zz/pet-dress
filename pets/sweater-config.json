@@ -54,7 +54,18 @@
         }
       ]
     },
-    "categories": [],
+    "categories": [
+      {
+        "id": "专属",
+        "weight": 12,
+        "actions": [
+          "拉帽子",
+          "捧热饮",
+          "伸懒腰",
+          "整理毛衣"
+        ]
+      }
+    ],
     "events": {
       "balance": [
         [
