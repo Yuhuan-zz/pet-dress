@@ -97,10 +97,14 @@ def cut_image(rgb: np.ndarray, mode: str, u2net: "U2Net | None") -> np.ndarray:
 
 # ---------------- 对齐 ----------------
 
-def bbox_of(alpha: np.ndarray, thr: int = 32):
+def bbox_of(alpha: np.ndarray, thr: int = 32, keep_fx: bool = False):
     # h264 会在绿幕边缘留少量色噪，色键会把它们误判成前景；先腐蚀一轮去掉零散点，
     # 否则几颗噪点就能把包围盒撑到整幅画面宽，scale 被压小、角色变小。
-    clean = np.asarray(Image.fromarray(alpha).filter(ImageFilter.MinFilter(3)))
+    # keep_fx=True 时跳过腐蚀：带雪花/粒子之类小特效的动作，腐蚀会把特效当噪点剔掉。
+    if keep_fx:
+        clean = alpha
+    else:
+        clean = np.asarray(Image.fromarray(alpha).filter(ImageFilter.MinFilter(3)))
     ys, xs = np.where(clean > thr)
     if len(xs) == 0:
         return None
@@ -166,6 +170,8 @@ def main():
     ap.add_argument("--keep-frames", action="store_true")
     # 编码质量：CRF 越大体积越小。默认 40（实测比 32 小 40%，窗口尺寸下看不出差别）。
     ap.add_argument("--crf", type=int, default=40)
+    # 带雪花/粒子等小特效时打开：包围盒不腐蚀去噪，特效才不会被裁掉。
+    ap.add_argument("--keep-fx", action="store_true")
     # 对齐比例：内置素材实测是 头顶 17.8% / 脚底 91.4%（不是文档写的 20/85）。
     # 跟内置对齐，换装后大小才和原宠物一致。
     ap.add_argument("--top", type=float, default=TOP_RATIO)
@@ -228,7 +234,7 @@ def main():
         mode_used = mode
         alpha = cut_image(rgb, mode, u2net)
         rgba = np.dstack([_despill(rgb, alpha) if mode == "chroma" else rgb, alpha])
-        box = bbox_of(alpha)
+        box = bbox_of(alpha, keep_fx=a.keep_fx)
         if box is None:
             continue
         boxes.append(box)
