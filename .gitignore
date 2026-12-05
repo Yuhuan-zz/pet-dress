@@ -7,3 +7,7 @@ models/*.onnx
 __pycache__/
 *.pyc
 *.log
+
+# 内部骨架笔记，不进公开仓库
+STATE.md
+refs/
