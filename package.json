@@ -1,6 +1,6 @@
 {
   "name": "pet-dress",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "给 dsh-pet 加右键换装，并自带四套衣服：装一个插件，整套外观 + 动作一起换",
   "type": "module",
   "main": "index.js",
@@ -33,5 +33,13 @@
     "desktop-pet",
     "wardrobe",
     "dress"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Yuhuan-zz/pet-dress.git"
+  },
+  "homepage": "https://github.com/Yuhuan-zz/pet-dress#readme",
+  "bugs": {
+    "url": "https://github.com/Yuhuan-zz/pet-dress/issues"
+  }
 }

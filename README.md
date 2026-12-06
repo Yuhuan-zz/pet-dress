@@ -1,5 +1,7 @@
 # pet-dress —— 给 dsh-pet 的换装，自带四套衣服
 
+[![npm version](https://img.shields.io/npm/v/pet-dress.svg)](https://www.npmjs.com/package/pet-dress)
+
 一个 **DSH 插件**，给 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) 加右键换装：
 点一下换整套外观 + 动作。**四套衣服打包在插件里**，装上就有，不用手动拷宠物包。
 
@@ -39,7 +41,7 @@
 
 ## 安装
 
-已发布到 npm，在 DSH 的 profile 目录里：
+已发布到 npm（[pet-dress](https://www.npmjs.com/package/pet-dress)），在 DSH 的 profile 目录里：
 
 ```bash
 pnpm add pet-dress
