@@ -1,13 +1,15 @@
 /**
  * pet-dress —— 给 dsh-pet 加右键「换装」，并自带四套衣服
  *
- * 做三件事：
+ * 做四件事：
  *   0. 先确认 dsh-pet 在线（GET /dsh-pet-7340/state）；没装就什么都不做，
  *      不往它的目录写东西、也不注册菜单。
  *   1. 首次启动（或素材缺失时）把自带的 pets/ 装进 ~/.dsh/dsh-pet/pet/：
  *      缺哪套补哪套；已有的 config 不覆盖（用户可能改过名字），也不删别人的。
  *   2. 扫描 pet/ 与主配置里的所有宠物实例，注册右键菜单「换装：<衣服名>」；
  *      点哪项就把那只设成显示、其余收起（走 POST /pet-display）。
+ *   3. 在 DSH 设置里注册自己的页面「换装」（client.js → settings.section），
+ *      页面走本插件自己的 HTTP 接口 /pet-dress/{state,switch,mode}。
  *
  * 不碰 dsh-pet 的任何代码，只走它的公开 HTTP 接口 + 它自己的 pet/ 目录约定。
  * 菜单注册：POST /dsh-pet-7340/menu/item      { owner, labels, target }
@@ -20,7 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const OWNER = 'pet-dress';
-const VERSION = '0.1.0';
+const VERSION = '0.6.0';
 const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh');
 const PET_DIR = join(DSH_HOME, 'dsh-pet', 'pet');
 const MAIN_CONFIG = join(DSH_HOME, 'dsh-pet', 'main-config.jsonc');
@@ -47,6 +49,18 @@ function readJsonc(path) {
 function readMode() {
   const cfg = readJsonc(WARDROBE_CONFIG);
   return cfg?.mode === 'multi' ? 'multi' : 'single';
+}
+
+/** 写模式（只改 mode 字段，其它字段保留）。返回是否成功。 */
+function writeMode(next) {
+  try {
+    mkdirSync(PLUGIN_DIR, { recursive: true });
+    const cur = readJsonc(WARDROBE_CONFIG) || {};
+    writeFileSync(WARDROBE_CONFIG, JSON.stringify({ ...cur, mode: next }, null, 2) + '\n', 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -191,6 +205,12 @@ export default {
       const log = (s) => console.log('[pet-dress] ' + s);
 
       let stopped = false;
+      let alive = false;
+      let mode = readMode();
+      let entries = []; // [{ label, id, name, all? }]
+      const shown = new Set(); // 当前显示着的实例 id（multi 模式用）
+      let inited = false;
+
       ctx.effect(() => () => {
         stopped = true;
       });
@@ -207,119 +227,210 @@ export default {
         }
       };
 
-      const start = () => {
-        let entries = []; // [{ label, id, name, all? }]
-        const shown = new Set(); // 当前显示着的实例 id（multi 模式用）
-        let inited = false;
-        const mode = readMode();
-        log(`模式：${mode === 'multi' ? 'multi（每只单独开关）' : 'single（换装，互斥）'}`);
+      const refresh = () => {
+        const kinds = listKinds();
+        if (!inited) {
+          // 重启后没有内存状态：按各实例配置里的 display 初始化"当前开着"的集合
+          shown.clear();
+          for (const k of kinds) if (k.display === 'desktop') shown.add(k.id);
+          inited = true;
+        }
+        entries = kinds.map((k) => ({ label: '换装：' + k.name, id: k.id, name: k.name }));
+        if (mode === 'multi') {
+          // 只有 multi 模式才需要"全部显示"
+          entries.push({ label: '换装：全部显示', id: null, name: '全部显示', all: true });
+        }
+        return kinds;
+      };
 
-        const refresh = () => {
-          const kinds = listKinds();
-          if (!inited) {
-            // 重启后没有内存状态：按各实例配置里的 display 初始化"当前开着"的集合
-            shown.clear();
-            for (const k of kinds) if (k.display === 'desktop') shown.add(k.id);
-            inited = true;
-          }
-          entries = kinds.map((k) => ({ label: '换装：' + k.name, id: k.id, name: k.name }));
-          if (mode === 'multi') {
-            // 只有 multi 模式才需要"全部显示"
-            entries.push({ label: '换装：全部显示', id: null, name: '全部显示', all: true });
-          }
-          return kinds;
-        };
-
-        const register = async () => {
-          refresh();
-          if (entries.length === 0) {
-            log('没扫到任何宠物实例，跳过注册');
-            return false;
-          }
-          const r = await api.registerMenu(entries.map((e) => e.label));
-          if (r && r.ok === true) {
-            log('菜单已注册：' + entries.map((e) => e.label).join(' / '));
-            return true;
-          }
-          log('菜单注册失败：' + JSON.stringify(r).slice(0, 160));
+      const register = async () => {
+        refresh();
+        if (entries.length === 0) {
+          log('没扫到任何宠物实例，跳过注册');
           return false;
-        };
+        }
+        const r = await api.registerMenu(entries.map((e) => e.label));
+        if (r && r.ok === true) {
+          log('菜单已注册：' + entries.map((e) => e.label).join(' / '));
+          return true;
+        }
+        log('菜单注册失败：' + JSON.stringify(r).slice(0, 160));
+        return false;
+      };
 
-        /** single：点哪套换哪套（互斥）；multi：点一次 = 这一只的开/关。 */
-        const applyKind = async (entry) => {
-          const kinds = refresh();
-          if (entry.all) {
-            // 只有 multi 模式会注册这一项
-            let ok = 0;
-            for (const k of kinds) {
-              const r = await api.setDisplay(k.id, 'desktop');
-              if (r && r.ok !== false) {
-                shown.add(k.id);
-                ok += 1;
-              }
-            }
-            log(`全部显示（${ok}/${kinds.length} 只）`);
-            return;
-          }
-          if (mode === 'multi') {
-            const isShown = shown.has(entry.id);
-            const r = await api.setDisplay(entry.id, isShown ? 'none' : 'desktop');
-            if (r && r.ok !== false) {
-              if (isShown) shown.delete(entry.id);
-              else shown.add(entry.id);
-              log(`${entry.name} -> ${isShown ? '收起' : '显示'}（当前 ${shown.size} 只）`);
-            } else {
-              log(`${entry.name} 切换失败：` + JSON.stringify(r).slice(0, 120));
-            }
-            return;
-          }
-          // single：换装 —— 点哪套，换哪套，其余收起
+      /** single：点哪套换哪套（互斥）；multi：点一次 = 这一只的开/关。 */
+      const applyKind = async (entry) => {
+        const kinds = refresh();
+        if (entry.all) {
+          // 只有 multi 模式会注册这一项
           let ok = 0;
           for (const k of kinds) {
-            const display = k.id === entry.id ? 'desktop' : 'none';
+            const r = await api.setDisplay(k.id, 'desktop');
+            if (r && r.ok !== false) {
+              shown.add(k.id);
+              ok += 1;
+            }
+          }
+          log(`全部显示（${ok}/${kinds.length} 只）`);
+          return;
+        }
+        if (mode === 'multi') {
+          const cur = kinds.find((k) => k.id === entry.id);
+          const isShown = cur ? cur.display === 'desktop' : shown.has(entry.id);
+          const r = await api.setDisplay(entry.id, isShown ? 'none' : 'desktop');
+          if (r && r.ok !== false) {
+            if (isShown) shown.delete(entry.id);
+            else shown.add(entry.id);
+            log(`${entry.name} -> ${isShown ? '收起' : '显示'}（当前 ${shown.size} 只）`);
+          } else {
+            log(`${entry.name} 切换失败：` + JSON.stringify(r).slice(0, 120));
+          }
+          return;
+        }
+        // single：换装 —— 点哪套，换哪套，其余收起
+        let ok = 0;
+        for (const k of kinds) {
+          const display = k.id === entry.id ? 'desktop' : 'none';
+          const r = await api.setDisplay(k.id, display);
+          if (r && r.ok !== false) ok += 1;
+        }
+        shown.clear();
+        shown.add(entry.id);
+        log(`换装 -> ${entry.name}（${ok}/${kinds.length} 只）`);
+      };
+
+      const poll = async () => {
+        if (stopped) return;
+        try {
+          const r = await api.readEvents(3000);
+          if (r && r.reason === 'unknown-owner') {
+            log('菜单登记丢了，重新注册');
+            await register();
+          }
+          const events = (r && r.ok && r.events) || {};
+          for (const [label, petId] of Object.entries(events)) {
+            if (typeof petId !== 'string' || petId === '') continue;
+            const entry = entries.find((e) => e.label === label);
+            if (entry) await applyKind(entry);
+          }
+        } catch {
+          /* 静默：下一轮再试 */
+        }
+        if (!stopped) setTimeout(poll, 300);
+      };
+
+      /** 给设置页用的状态快照。 */
+      const statePayload = () => {
+        const kinds = listKinds().map((k) => ({
+          kind: k.kind,
+          id: k.id,
+          name: k.kind === 'main' ? '内置' : k.name,
+          display: k.display,
+          active: k.display === 'desktop' || k.display === 'both',
+        }));
+        return { ok: true, alive, mode, kinds };
+      };
+
+      /** 设置页点一套：按当前模式切换（single=互斥换装，multi=开关）。 */
+      const switchById = async (id) => {
+        const kinds = listKinds();
+        const hit = kinds.find((k) => k.id === id);
+        if (!hit) return { ok: false, reason: 'unknown-pet' };
+        if (mode === 'multi') {
+          const next = hit.display === 'desktop' || hit.display === 'both' ? 'none' : 'desktop';
+          const r = await api.setDisplay(id, next);
+          if (r && r.ok === false) return { ok: false, reason: (r && r.reason) || 'switch-failed' };
+          if (next === 'desktop') shown.add(id);
+          else shown.delete(id);
+        } else {
+          for (const k of kinds) {
+            const display = k.id === id ? 'desktop' : 'none';
             const r = await api.setDisplay(k.id, display);
-            if (r && r.ok !== false) ok += 1;
+            if (r && r.ok === false) return { ok: false, reason: (r && r.reason) || 'switch-failed' };
           }
           shown.clear();
-          shown.add(entry.id);
-          log(`换装 -> ${entry.name}（${ok}/${kinds.length} 只）`);
-        };
+          shown.add(id);
+        }
+        return statePayload();
+      };
 
-        const poll = async () => {
-          if (stopped) return;
-          try {
-            const r = await api.readEvents(3000);
-            if (r && r.reason === 'unknown-owner') {
-              log('菜单登记丢了，重新注册');
-              await register();
-            }
-            const events = (r && r.ok && r.events) || {};
-            for (const [label, petId] of Object.entries(events)) {
-              if (typeof petId !== 'string' || petId === '') continue;
-              const entry = entries.find((e) => e.label === label);
-              if (entry) await applyKind(entry);
-            }
-          } catch {
-            /* 静默：下一轮再试 */
+      // ---- 设置页接口：/pet-dress/state | switch | mode ----
+      const ROUTE = '/pet-dress';
+      const send = (res, code, obj) => {
+        if (res.writableEnded) return;
+        res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(JSON.stringify(obj));
+      };
+      const onlyLoopback = (req) =>
+        ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(String((req.socket && req.socket.remoteAddress) || ''));
+      const readBody = (req) =>
+        new Promise((resolve) => {
+          let s = '';
+          req.on('data', (c) => {
+            s += c;
+            if (s.length > 64 * 1024) req.destroy();
+          });
+          req.on('end', () => resolve(s));
+        });
+      const handler = async (req, res) => {
+        try {
+          const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+          const rest = decodeURIComponent(url.pathname.slice(ROUTE.length + 1)).replace(/\/+$/, '');
+          if (!onlyLoopback(req)) return send(res, 403, { ok: false, reason: 'loopback-only' });
+
+          if (rest === 'state' && req.method === 'GET') {
+            return send(res, 200, statePayload());
           }
-          if (!stopped) setTimeout(poll, 300);
-        };
+          if (req.method !== 'POST') return send(res, 405, { ok: false, reason: 'method-not-allowed' });
 
+          let body = {};
+          try {
+            body = JSON.parse((await readBody(req)) || '{}');
+          } catch {
+            return send(res, 400, { ok: false, reason: 'bad-json' });
+          }
+
+          if (rest === 'switch') {
+            if (!alive) return send(res, 503, { ok: false, reason: 'dsh-pet-not-ready' });
+            const r = await switchById(String(body.id ?? ''));
+            return send(res, r.ok ? 200 : 400, r);
+          }
+          if (rest === 'mode') {
+            const next = body.mode;
+            if (next !== 'single' && next !== 'multi') return send(res, 400, { ok: false, reason: 'bad-mode' });
+            mode = next;
+            if (!writeMode(next)) return send(res, 500, { ok: false, reason: 'write-failed' });
+            register().catch(() => {});
+            return send(res, 200, statePayload());
+          }
+          return send(res, 404, { ok: false, reason: 'unknown-route' });
+        } catch (e) {
+          return send(res, 500, { ok: false, reason: 'error', message: String((e && e.message) || e) });
+        }
+      };
+      const disposeRoute = ctx.webServer.register({ kind: 'prefix', path: ROUTE, handler });
+      ctx.effect(() => () => {
+        try {
+          disposeRoute?.();
+        } catch {
+          /* 已释放 */
+        }
+      });
+
+      // 没装 dsh-pet 就什么都不做：不往它的目录写包，也不注册菜单
+      probe().then((ok) => {
+        alive = ok;
+        if (!ok) {
+          log('没检测到 dsh-pet（/dsh-pet-7340/state 不可用）——先把 dsh-pet 装进同一个 profile，pet-dress 才会工作');
+          return;
+        }
+        installPacks(log);
+        log(`模式：${mode === 'multi' ? 'multi（每只单独开关）' : 'single（换装，互斥）'}`);
         register()
           .catch((err) => log('注册异常：' + (err && err.message ? err.message : String(err))))
           .finally(() => {
             if (!stopped) poll();
           });
-      };
-
-      // 没装 dsh-pet 就什么都不做：不往它的目录写包，也不注册菜单
-      probe().then((alive) => {
-        if (!alive) {
-          log('没检测到 dsh-pet（/dsh-pet-7340/state 不可用）——先把 dsh-pet 装进同一个 profile，pet-dress 才会工作');
-          return;
-        }
-        installPacks(log);
-        start();
       });
     });
   },

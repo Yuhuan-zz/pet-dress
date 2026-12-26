@@ -1,11 +1,17 @@
 {
   "name": "pet-dress",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "给 dsh-pet 加右键换装，并自带四套衣服：装一个插件，整套外观 + 动作一起换",
   "type": "module",
   "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
   "files": [
     "index.js",
+    "client.js",
     "cordis.patch.yml",
     "pets",
     "tools",
@@ -16,6 +22,11 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
     }
   },
   "peerDependencies": {
