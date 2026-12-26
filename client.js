@@ -91,9 +91,7 @@ window.__ModuleLoader__.load({
       const kinds = state.kinds || [];
       return h('div', { className: 'pd-page' },
         h('div', { className: 'pd-row' },
-          h('div', null,
-            h('h2', { className: 'pd-title' }, '换装'),
-            h('p', { className: 'pd-sub' }, '点一套就换上，不用再翻 dsh-pet 的桌宠配置。')),
+          h('h2', { className: 'pd-title' }, '换装'),
           h('button', { className: 'pd-link', type: 'button', onClick: load, disabled: busy }, '刷新')),
 
         !state.alive
