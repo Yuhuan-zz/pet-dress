@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const OWNER = 'pet-dress';
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh');
 const PET_DIR = join(DSH_HOME, 'dsh-pet', 'pet');
 const MAIN_CONFIG = join(DSH_HOME, 'dsh-pet', 'main-config.jsonc');
@@ -210,17 +210,19 @@ export default {
       let entries = []; // [{ label, id, name, all? }]
       const shown = new Set(); // 当前显示着的实例 id（multi 模式用）
       let inited = false;
+      let activated = false;
 
       ctx.effect(() => () => {
         stopped = true;
       });
 
-      /** dsh-pet 在线吗？用它自己的 /state 探一下，不猜。 */
+      /** dsh-pet 在线吗？用它自己的 /state 探一下（查形状，不猜）。 */
       const probe = async () => {
         try {
           const res = await fetch(baseUrl + '/state', { signal: AbortSignal.timeout(3000) });
           if (!res.ok) return false;
-          JSON.parse(await res.text());
+          const st = JSON.parse(await res.text());
+          if (!st || typeof st.counter !== 'number' || typeof st.pets !== 'object') return false;
           return true;
         } catch {
           return false;
@@ -319,6 +321,37 @@ export default {
         if (!stopped) setTimeout(poll, 300);
       };
 
+      /** 第一次确认 dsh-pet 在线：装包 + 注册菜单 + 开始轮询（只做一次）。 */
+      const activate = () => {
+        if (activated || stopped) return;
+        activated = true;
+        alive = true;
+        installPacks(log);
+        log(`模式：${mode === 'multi' ? 'multi（每只单独开关）' : 'single（换装，互斥）'}`);
+        register()
+          .catch((err) => log('注册异常：' + (err && err.message ? err.message : String(err))))
+          .finally(() => {
+            if (!stopped) poll();
+          });
+      };
+
+      // dsh-pet 可能比我们晚就绪：退避重试，别探一次失败就永远当它不在
+      const boot = (attempt = 0) => {
+        if (stopped || activated) return;
+        probe().then((ok) => {
+          if (stopped || activated) return;
+          if (ok) {
+            activate();
+            return;
+          }
+          if (attempt < 30) {
+            setTimeout(() => boot(attempt + 1), Math.min(2000 + attempt * 1000, 10000));
+          } else {
+            log('没检测到 dsh-pet（/dsh-pet-7340/state 不可用）——先把 dsh-pet 装进同一个 profile，pet-dress 才会工作');
+          }
+        });
+      };
+
       /** 给设置页用的状态快照。 */
       const statePayload = () => {
         const kinds = listKinds().map((k) => ({
@@ -379,6 +412,10 @@ export default {
           if (!onlyLoopback(req)) return send(res, 403, { ok: false, reason: 'loopback-only' });
 
           if (rest === 'state' && req.method === 'GET') {
+            if (!alive) {
+              const ok = await probe();
+              if (ok) activate();
+            }
             return send(res, 200, statePayload());
           }
           if (req.method !== 'POST') return send(res, 405, { ok: false, reason: 'method-not-allowed' });
@@ -418,20 +455,7 @@ export default {
       });
 
       // 没装 dsh-pet 就什么都不做：不往它的目录写包，也不注册菜单
-      probe().then((ok) => {
-        alive = ok;
-        if (!ok) {
-          log('没检测到 dsh-pet（/dsh-pet-7340/state 不可用）——先把 dsh-pet 装进同一个 profile，pet-dress 才会工作');
-          return;
-        }
-        installPacks(log);
-        log(`模式：${mode === 'multi' ? 'multi（每只单独开关）' : 'single（换装，互斥）'}`);
-        register()
-          .catch((err) => log('注册异常：' + (err && err.message ? err.message : String(err))))
-          .finally(() => {
-            if (!stopped) poll();
-          });
-      });
+      boot();
     });
   },
 };

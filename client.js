@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
 .pd-card:disabled, .pd-mode-btn:disabled { opacity: .6; cursor: default; }
 .pd-card-name { font-size: 15px; font-weight: 600; }
 .pd-card-meta { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
-.pd-badge { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--dsw-alias-brand-primary); color: #fff; margin-left: 8px; vertical-align: middle; }
+.pd-badge { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-bg-base); margin-left: 8px; vertical-align: middle; }
 .pd-note { font-size: 12px; color: var(--dsw-alias-label-tertiary); margin-top: 16px; }
 .pd-warn { background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; padding: 10px 12px; color: var(--dsw-alias-label-secondary); margin: 10px 0; }
 .pd-err { color: #e5484d; font-size: 12px; margin-top: 8px; }
